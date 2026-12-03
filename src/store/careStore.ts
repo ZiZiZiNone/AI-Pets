@@ -40,6 +40,7 @@ function defaultStats(): PetStatsState {
 function defaultPomodoro(): PomodoroState {
   return {
     running: false,
+    paused: false,
     mode: 'focus',
     remainingSec: POMODORO_DEFAULT_MINUTES * 60,
     totalSec: POMODORO_DEFAULT_MINUTES * 60,
@@ -299,7 +300,7 @@ export const useCareStore = defineStore('careStore', () => {
       POMODORO_MAX_MINUTES
     );
     const totalSec = Math.round(clamped * 60);
-    pomodoro.value = { running: true, mode, remainingSec: totalSec, totalSec, taskLabel: label };
+    pomodoro.value = { running: true, paused: false, mode, remainingSec: totalSec, totalSec, taskLabel: label };
     publishPomodoro();
 
     presenter.schedule({
@@ -320,7 +321,7 @@ export const useCareStore = defineStore('careStore', () => {
         publishPomodoro();
         return;
       }
-      pomodoro.value = { ...pomodoro.value, remainingSec: 0, running: false };
+      pomodoro.value = { ...pomodoro.value, remainingSec: 0, running: false, paused: false };
       stopTicking();
       completePomodoro();
     }, POMODORO_TICK_MS);
@@ -331,7 +332,9 @@ export const useCareStore = defineStore('careStore', () => {
       bus?.postMessage({ rpcPomodoro: { cmd: 'pause' } });
       return;
     }
-    pomodoro.value = { ...pomodoro.value, running: !pomodoro.value.running };
+    if (tickTimer === null) return;
+    const paused = pomodoro.value.running;
+    pomodoro.value = { ...pomodoro.value, paused, running: !paused };
     publishPomodoro();
   }
 
@@ -344,6 +347,7 @@ export const useCareStore = defineStore('careStore', () => {
     pomodoro.value = {
       ...pomodoro.value,
       running: false,
+      paused: false,
       remainingSec: pomodoro.value.totalSec,
     };
     publishPomodoro();
