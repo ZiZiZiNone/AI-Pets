@@ -53,7 +53,11 @@
             >
               🍵 5m 小憩
             </button>
-            <button class="cyber-action-btn" @click="petStore.togglePomodoroPause()">
+            <button
+              class="cyber-action-btn"
+              :disabled="!careStore.pomodoro.running && !careStore.pomodoro.paused"
+              @click="petStore.togglePomodoroPause()"
+            >
               {{ careStore.pomodoro.running ? '⏸ 暂停' : '▶ 继续' }}
             </button>
             <button class="cyber-action-btn danger" @click="petStore.stopPomodoro()">

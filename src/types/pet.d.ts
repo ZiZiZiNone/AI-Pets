@@ -690,6 +690,7 @@ export interface PetStatsState {
 
 export interface PomodoroState {
   running: boolean;
+  paused: boolean;
   mode: 'focus' | 'short_break' | 'long_break';
   remainingSec: number;
   totalSec: number;
