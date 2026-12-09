@@ -22,7 +22,13 @@ function mountFocusTab() {
     if (!match) throw new Error(`缺少按钮：${label}`);
     return match;
   };
-  return { app, button, store };
+  const minutes = host.querySelector<HTMLInputElement>('input[title="自定义分钟数 (1~180m)"]');
+  if (!minutes) throw new Error('缺少自定义分钟数输入框');
+  const setMinutes = (value: string) => {
+    minutes.value = value;
+    minutes.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  return { app, button, store, setMinutes, display: () => host.textContent ?? '' };
 }
 
 describe('专注面板的暂停和继续', () => {
@@ -53,6 +59,35 @@ describe('专注面板的暂停和继续', () => {
     expect(tab.button('继续').disabled).toBe(true);
     tab.store.togglePomodoroPause();
     expect(tab.store.pomodoro.running).toBe(false);
+  });
+
+  it('无效时长有提示，不会悄悄启动另一段计时', async () => {
+    for (const value of ['', '0', '181', '1.5']) {
+      tab.setMinutes(value);
+      await nextTick();
+      const start = tab.button('🔥');
+      expect(start.disabled).toBe(true);
+      expect(tab.display()).toContain('请输入 1 到 180 的整数');
+      start.click();
+      await nextTick();
+      expect(tab.display()).not.toContain('⏸ 暂停');
+    }
+
+    tab.button('5m 小憩').click();
+    await nextTick();
+    expect(tab.display()).toContain('05:00');
+  });
+
+  it('允许两个边界值，并显示实际启动的时长', async () => {
+    for (const [value, clock] of [['1', '01:00'], ['180', '180:00']]) {
+      tab.setMinutes(value);
+      await nextTick();
+      const start = tab.button(`${value}m 专注`);
+      expect(start.disabled).toBe(false);
+      start.click();
+      await nextTick();
+      expect(tab.display()).toContain(clock);
+    }
   });
 
   it('暂停后可以继续原来的倒计时，但计时结束后不能继续', async () => {
