@@ -21,13 +21,20 @@
             <input
               v-model.number="customMinutes"
               type="number"
-              min="1"
-              max="180"
+              :min="POMODORO_MIN_MINUTES"
+              :max="POMODORO_MAX_MINUTES"
+              step="1"
+              :aria-invalid="validCustomMinutes === null"
+              :aria-describedby="validCustomMinutes === null ? 'pomodoro-minutes-hint' : undefined"
               class="pomo-min-input"
               title="自定义分钟数 (1~180m)"
               @focus="emit('input-focus')"
-              @blur="emit('input-blur')"            />
+              @blur="emit('input-blur')"
+            />
           </div>
+          <p v-if="validCustomMinutes === null" id="pomodoro-minutes-hint" role="status">
+            请输入 {{ POMODORO_MIN_MINUTES }} 到 {{ POMODORO_MAX_MINUTES }} 的整数。
+          </p>
           <div class="cyber-slider-track" style="height: 5px">
             <div
               class="cyber-slider-fill"
@@ -37,9 +44,10 @@
           <div class="pomo-btn-row">
             <button
               class="cyber-action-btn primary"
-              @click="petStore.startPomodoro(customMinutes || POMODORO_DEFAULT_MINUTES, 'focus', careStore.pomodoro.taskLabel)"
+              :disabled="validCustomMinutes === null"
+              @click="startCustomFocus"
             >
-              🔥 {{ customMinutes || POMODORO_DEFAULT_MINUTES }}m 专注
+              🔥 {{ validCustomMinutes === null ? '开始专注' : `${validCustomMinutes}m 专注` }}
             </button>
             <button
               class="cyber-action-btn"
@@ -132,10 +140,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { usePetStore } from '@/store/petStore';
 import { useCareStore } from '@/store/careStore';
-import { POMODORO_DEFAULT_MINUTES } from '@/constants/timing';
+import {
+  POMODORO_DEFAULT_MINUTES,
+  POMODORO_MAX_MINUTES,
+  POMODORO_MIN_MINUTES,
+} from '@/constants/timing';
 
 const emit = defineEmits<{
   (e: 'input-focus'): void;
@@ -146,7 +158,16 @@ const emit = defineEmits<{
 const petStore = usePetStore();
 const careStore = useCareStore();
 
-const customMinutes = ref<number>(POMODORO_DEFAULT_MINUTES);
+const customMinutes = ref<number | string>(POMODORO_DEFAULT_MINUTES);
+const validCustomMinutes = computed(() => {
+  const value = customMinutes.value;
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= POMODORO_MIN_MINUTES &&
+    value <= POMODORO_MAX_MINUTES
+    ? value
+    : null;
+});
 const newTodoText = ref<string>('');
 const newTodoPriority = ref<'high' | 'normal' | 'low'>('normal');
 
@@ -154,6 +175,11 @@ const newTodoPriority = ref<'high' | 'normal' | 'low'>('normal');
 // so the companion commits it through the store action instead of binding v-model.
 function handleTaskLabelInput(value: string): void {
   careStore.setPomodoroTaskLabel(value);
+}
+
+function startCustomFocus(): void {
+  if (validCustomMinutes.value === null) return;
+  petStore.startPomodoro(validCustomMinutes.value, 'focus', careStore.pomodoro.taskLabel);
 }
 
 function handleAddTodo(): void {
