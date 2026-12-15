@@ -76,6 +76,7 @@ export const useCareStore = defineStore('careStore', () => {
   const stats = ref<PetStatsState>(loadStorage(STORAGE_KEYS.STATS, defaultStats()));
   const pomodoro = ref<PomodoroState>(defaultPomodoro());
   const todos = ref<TodoItem[]>(loadStorage(STORAGE_KEYS.TODOS, seededTodos()));
+  const todoStorageFailed = ref(false);
 
   const xpProgressPercent = computed(() =>
     Math.min(100, Math.round((stats.value.xp / Math.max(1, stats.value.xpToNext)) * 100))
@@ -144,8 +145,12 @@ export const useCareStore = defineStore('careStore', () => {
     bus?.postMessage({ stats: plain(stats.value) });
   }
 
+  function retryTodoSave(): void {
+    todoStorageFailed.value = !saveStorage(STORAGE_KEYS.TODOS, todos.value);
+  }
+
   function publishTodos(): void {
-    saveStorage(STORAGE_KEYS.TODOS, todos.value);
+    retryTodoSave();
     bus?.postMessage({ todos: plain(todos.value) });
   }
 
@@ -458,6 +463,8 @@ export const useCareStore = defineStore('careStore', () => {
     toggleTodo,
     removeTodo,
     clearCompletedTodos,
+    todoStorageFailed,
+    retryTodoSave,
     registerFilesAnalyzed,
     setPomodoroTaskLabel,
     startPomodoro,

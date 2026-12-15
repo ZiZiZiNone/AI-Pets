@@ -111,6 +111,11 @@
         <button class="matrix-go-btn" @click="handleAddTodo">+ 添加</button>
       </div>
 
+      <div v-if="careStore.todoStorageFailed">
+        <p role="status">待办未保存，关闭后可能丢失。</p>
+        <button class="clear-btn" @click="careStore.retryTodoSave()">重试保存</button>
+      </div>
+
       <div class="todo-list">
         <div
           v-for="item in careStore.todos"

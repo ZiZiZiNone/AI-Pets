@@ -20,10 +20,12 @@ export function loadStorage<T>(key: string, fallback: T): T {
   }
 }
 
-export function saveStorage(key: string, value: unknown): void {
+export function saveStorage(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    // Quota or private-mode failure is non-fatal: state stays in memory.
+    // Keep in-memory state usable, but let callers tell users when it was not saved.
+    return false;
   }
 }
