@@ -19,7 +19,7 @@ function openPanel() {
     hosts.splice(hosts.indexOf(close), 1);
   };
   hosts.push(close);
-  return { close, host };
+  return { close, host, store };
 }
 
 function addTask(host: HTMLElement, title: string) {
@@ -71,5 +71,63 @@ describe('待办保存', () => {
     expect(panel.host.querySelector('[role="status"]')).toBeNull();
     panel.close();
     expect(openPanel().host.textContent).toContain('无法落盘的便签');
+  });
+  it('另一面板只接收已保存的待办，重试成功后再同步', async () => {
+    const writer = openPanel();
+    const reader = openPanel();
+    writer.store.initCareSync(false);
+    reader.store.initCareSync(false);
+    const original = Storage.prototype.setItem;
+    const failure = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage, key, value,
+    ) {
+      if (key === 'desktop_pet_todos_v2') throw new DOMException('Test storage is full', 'QuotaExceededError');
+      original.call(this, key, value);
+    });
+    addTask(writer.host, '双面板便签');
+    const label = writer.host.querySelector<HTMLInputElement>('.pomo-task-input')!;
+    label.value = '同步顺序确认';
+    label.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.waitFor(() => expect(reader.host.querySelector<HTMLInputElement>('.pomo-task-input')?.value)
+      .toBe('同步顺序确认'));
+    expect(writer.host.textContent).toContain('待办未保存');
+    expect(reader.host.textContent).not.toContain('双面板便签');
+    failure.mockRestore();
+    [...writer.host.querySelectorAll('button')].find((button) => button.textContent?.includes('重试保存'))!.click();
+    await vi.waitFor(() => expect(reader.host.textContent).toContain('双面板便签'));
+    expect(writer.host.textContent).not.toContain('待办未保存');
+    expect(openPanel().host.textContent).toContain('双面板便签');
+  });
+  it('保留本地待重试编辑和另一面板已经保存的编辑', async () => {
+    const writer = openPanel();
+    const peer = openPanel();
+    writer.store.initCareSync(false);
+    peer.store.initCareSync(false);
+    const original = Storage.prototype.setItem;
+    const failure = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage, key, value,
+    ) {
+      if (key === 'desktop_pet_todos_v2') throw new DOMException('Test storage is full', 'QuotaExceededError');
+      original.call(this, key, value);
+    });
+    addTask(writer.host, '本地待重试');
+    await nextTick();
+    expect(writer.host.textContent).toContain('待办未保存');
+    failure.mockRestore();
+
+    addTask(peer.host, '另一面板已保存');
+    await vi.waitFor(() => expect(writer.host.textContent).toContain('另一面板已保存'));
+    expect(writer.host.textContent).toContain('本地待重试');
+    expect(localStorage.getItem('desktop_pet_todos_v2')).toContain('另一面板已保存');
+    expect(localStorage.getItem('desktop_pet_todos_v2')).not.toContain('本地待重试');
+
+    [...writer.host.querySelectorAll('button')].find((b) => b.textContent?.includes('重试保存'))!.click();
+    await vi.waitFor(() => expect(peer.host.textContent).toContain('本地待重试'));
+    expect(peer.host.textContent).toContain('另一面板已保存');
+    writer.close();
+    peer.close();
+    const reopened = openPanel().host;
+    expect(reopened.textContent).toContain('本地待重试');
+    expect(reopened.textContent).toContain('另一面板已保存');
   });
 });
