@@ -75,7 +75,10 @@ export const useCareStore = defineStore('careStore', () => {
   const isMasterWindow = ref(true);
   const stats = ref<PetStatsState>(loadStorage(STORAGE_KEYS.STATS, defaultStats()));
   const pomodoro = ref<PomodoroState>(defaultPomodoro());
-  const todos = ref<TodoItem[]>(loadStorage(STORAGE_KEYS.TODOS, seededTodos()));
+  let savedTodos = loadStorage(STORAGE_KEYS.TODOS, seededTodos());
+  const todos = ref<TodoItem[]>(savedTodos);
+  // Pending edits stay local until stored; a peer snapshot can be applied underneath them.
+  const pendingTodoEdits: Array<(items: TodoItem[]) => TodoItem[]> = [];
   const todoStorageFailed = ref(false);
 
   const xpProgressPercent = computed(() =>
@@ -145,13 +148,26 @@ export const useCareStore = defineStore('careStore', () => {
     bus?.postMessage({ stats: plain(stats.value) });
   }
 
-  function retryTodoSave(): void {
-    todoStorageFailed.value = !saveStorage(STORAGE_KEYS.TODOS, todos.value);
+  function pendingTodoView(): TodoItem[] {
+    return pendingTodoEdits.reduce((items, edit) => edit(items), savedTodos);
   }
 
-  function publishTodos(): void {
+  function retryTodoSave(): void {
+    if (!pendingTodoEdits.length) return;
+    savedTodos = loadStorage(STORAGE_KEYS.TODOS, savedTodos);
+    const next = pendingTodoView();
+    todos.value = next;
+    todoStorageFailed.value = !saveStorage(STORAGE_KEYS.TODOS, next);
+    if (todoStorageFailed.value) return;
+
+    pendingTodoEdits.length = 0;
+    savedTodos = next;
+    bus?.postMessage({ todos: plain(next) });
+  }
+
+  function editTodos(edit: (items: TodoItem[]) => TodoItem[]): void {
+    pendingTodoEdits.push(edit);
     retryTodoSave();
-    bus?.postMessage({ todos: plain(todos.value) });
   }
 
   function publishPomodoro(): void {
@@ -368,17 +384,14 @@ export const useCareStore = defineStore('careStore', () => {
   function addTodo(text: string, priority: TodoItem['priority'] = 'normal'): void {
     const clean = text.trim();
     if (!clean) return;
-    todos.value = [
-      {
-        id: `${TODO_ID_PREFIX}${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-        text: clean,
-        done: false,
-        createdAt: Date.now(),
-        priority,
-      },
-      ...currentTodos(),
-    ];
-    publishTodos();
+    const item: TodoItem = {
+      id: `${TODO_ID_PREFIX}${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      text: clean,
+      done: false,
+      createdAt: Date.now(),
+      priority,
+    };
+    editTodos((items) => [item, ...items]);
   }
 
   function toggleTodo(id: string): void {
@@ -386,8 +399,7 @@ export const useCareStore = defineStore('careStore', () => {
     const target = current.find((t) => t.id === id);
     if (!target) return;
     const done = !target.done;
-    todos.value = current.map((t) => (t.id === id ? { ...t, done } : t));
-    publishTodos();
+    editTodos((items) => items.map((t) => (t.id === id ? { ...t, done } : t)));
     if (!done) return;
 
     addXpAndAffinity(XP_PER_COMPLETED_TODO, 2, 3);
@@ -401,19 +413,14 @@ export const useCareStore = defineStore('careStore', () => {
   }
 
   function removeTodo(id: string): void {
-    const current = currentTodos();
-    const next = current.filter((t) => t.id !== id);
-    if (next.length === current.length) return;
-    todos.value = next;
-    publishTodos();
+    if (!currentTodos().some((item) => item.id === id)) return;
+    editTodos((items) => items.filter((item) => item.id !== id));
   }
 
   function clearCompletedTodos(): void {
-    const current = currentTodos();
-    const next = current.filter((t) => !t.done);
-    if (next.length === current.length) return;
-    todos.value = next;
-    publishTodos();
+    const completedIds = new Set(currentTodos().filter((item) => item.done).map((item) => item.id));
+    if (!completedIds.size) return;
+    editTodos((items) => items.filter((item) => !item.done || !completedIds.has(item.id)));
   }
 
   function registerFilesAnalyzed(count: number): void {
@@ -432,7 +439,10 @@ export const useCareStore = defineStore('careStore', () => {
       if (!data || typeof data !== 'object') return;
       if (data.stats) stats.value = data.stats;
       if (data.pomodoro) pomodoro.value = data.pomodoro;
-      if (data.todos) todos.value = data.todos;
+      if (data.todos) {
+        savedTodos = loadStorage(STORAGE_KEYS.TODOS, data.todos);
+        todos.value = pendingTodoView();
+      }
       if (!isMasterWindow.value || !data.rpcPomodoro) return;
 
       const { cmd, minutes, mode, label } = data.rpcPomodoro;
